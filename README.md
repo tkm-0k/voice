@@ -18,7 +18,7 @@ cd voice
 
 Launch Voice from Applications. It lives in the menu bar. To update, quit Voice and move the previous app aside before installing. The [preview DMG](https://github.com/tkm-0k/voice/releases) is signed ad hoc and **not notarized**. macOS may block it. Building locally is the recommended installation method.
 
-## First dictation
+## Use
 
 1. Choose **Set Up Voice**. Download [Cohere Transcribe 2.0 Q8](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf) (2.35 GB), or select a compatible local GGUF file. The download is optional and verified against a pinned SHA-256 checksum. Choosing a local file copies it to the models folder.
 2. Allow microphone access for recording. Enable Input Monitoring for global shortcuts. Accessibility enables automatic pasting and keeping Escape inside Voice during recording. Without automatic paste, use Command–V. Restart if macOS requests it.
