@@ -31,6 +31,13 @@ Launch Voice from Applications. It lives in the menu bar. To update, quit Voice 
 
 Use General to choose a notes folder, import or export a UTF-8 dictionary (`heard => preferred` per line), or change audio retention. Imported corrections are appended. To remove a model, switch models, quit Voice and remove the file from the model folder. Word timestamps and language options depend on the model.
 
+<details>
+<summary>See model, shortcut, dictionary and storage settings</summary>
+
+<img src="docs/general.png" alt="Voice General settings with dictionary import, export and Markdown folder controls" width="600">
+
+</details>
+
 ## Data on your Mac
 
 - Recognition runs locally. The optional model download contacts Hugging Face and its download hosts. The first source build fetches [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). Neither needs your recordings.
