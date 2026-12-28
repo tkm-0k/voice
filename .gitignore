@@ -1,0 +1,16 @@
+.DS_Store
+/data/
+/models/
+/dictionary.txt
+/settings.json
+/voice.app/
+build.noindex/
+/.voice-build-*/
+/runtime.tar.gz
+*.wav
+*.m4a
+*.sqlite*
+*.dmg
+.env*
+/notes/
+/local.json
