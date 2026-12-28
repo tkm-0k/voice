@@ -91,85 +91,84 @@ final class VoiceSetup: ObservableObject {
     }
 }
 
-private struct SetupButton: ButtonStyle {
-    var primary = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size:13,weight:.medium))
-            .padding(.horizontal,14).frame(height:30)
-            .foregroundStyle(primary ? Color(nsColor:.windowBackgroundColor) : Color.primary)
-            .background(primary ? Color.primary : Color.primary.opacity(0.075), in: Capsule())
-            .opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
 struct SetupView: View {
     @ObservedObject var setup: VoiceSetup
     var body: some View {
-        VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:18) {
-                if let path=Bundle.main.url(forResource:"voice",withExtension:"icns"),
-                   let icon=NSImage(contentsOf:path) {
-                    Image(nsImage:icon).resizable().frame(width:72,height:72).clipShape(RoundedRectangle(cornerRadius:16,style:.continuous)).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                ParticleOrb(phase: .recording, level: 0.32, contrast: .light)
+                    .frame(width: 64, height: 64).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    VoiceTitle("Set Up Voice", size: 23)
+                    Text("Dictate in any app. Audio stays on your Mac.").foregroundStyle(.secondary)
                 }
-                VStack(alignment:.leading,spacing:5) {
-                    Text("Set up Voice").font(.system(size:27,weight:.semibold))
-                    Text("Dictate in any app. Audio stays on this Mac.").foregroundStyle(.secondary)
+            }
+            section("Speech Model") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        VoiceTitle(setup.model == nil ? "Cohere Transcribe 2" : "Selected Model")
+                        Text(setup.model ?? "2.35 GB from Hugging Face")
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer()
+                    if let fraction = setup.progress {
+                        Text(fraction == 1 ? "Verifying…" : "\(Int(fraction * 100))%").monospacedDigit()
+                        if fraction < 1 { action("Cancel", setup.download) }
+                    } else {
+                        action("Choose File…", setup.choose)
+                        if setup.model == nil { action("Download", setup.download, primary: true) }
+                    }
                 }
-            }.padding(.bottom,16)
-            HStack {
-                VStack(alignment:.leading,spacing:5) {
-                    Text(setup.model == nil ? "Cohere Transcribe 2" : "Speech model").font(.headline)
-                    Text(setup.model ?? "2.35 GB from Hugging Face · Runs offline")
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                if !setup.problem.isEmpty {
+                    Text(setup.problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            section("Permissions") {
+                permission("Microphone", "Record your voice.", setup.mic, "Microphone")
+                VoiceDivider()
+                permission("Input Monitoring", "Start and stop with " + setup.shortcut + ".", setup.keys, "ListenEvent")
+                VoiceDivider()
+                permission("Accessibility", "Paste automatically or use ⌘V manually.", setup.paste, "Accessibility")
+            }
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 5) {
+                    VoiceTitle("Audio Retention", size: 13)
+                    Text(AudioRetentionPolicy.current.title + " · Change in General")
+                        .foregroundStyle(.secondary)
+                    Text("Dictation saves text to History and the clipboard.").foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let fraction=setup.progress {
-                    Text(fraction == 1 ? "Verifying…" : "\(Int(fraction*100))%").monospacedDigit()
-                    if fraction < 1 { Button("Cancel",action:setup.download).buttonStyle(SetupButton()) }
-                } else if setup.model == nil {
-                    Button("Download",action:setup.download).buttonStyle(SetupButton(primary:true))
-                } else { ready }
+                action(setup.mic && setup.model != nil ? "Done" : "Set Up Later", setup.finish, primary: true)
             }
-            if setup.progress == nil {
-                Button("Choose a local GGUF file…",action:setup.choose)
-                    .buttonStyle(.plain).foregroundStyle(.blue).padding(.top,8)
-            }
-            if !setup.problem.isEmpty {
-                Text(setup.problem).font(.callout).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true).padding(.top,6)
-            }
-            Divider().padding(.vertical,16)
-            permission("mic","Microphone","Record your voice.",setup.mic,"Microphone")
-            permission("keyboard","Input Monitoring","Start and stop with " + setup.shortcut + ".",setup.keys,"ListenEvent")
-            permission("doc.on.clipboard","Accessibility","Paste automatically. Otherwise, use ⌘V.",setup.paste,"Accessibility")
-            Divider().padding(.top,8).padding(.bottom,16)
-            Text("Transcripts stay in History and are copied to the clipboard. You can change audio retention in General.")
-                .fixedSize(horizontal:false,vertical:true).foregroundStyle(.secondary).font(.callout)
-            HStack {
-                Text("Save audio: " + (AudioRetentionPolicy.current == .neverSave ? "Off" : AudioRetentionPolicy.current.title)).font(.callout.weight(.medium))
-                Spacer()
-                Button(setup.mic && setup.model != nil ? "Done" : "Set up later",action:setup.finish)
-                    .buttonStyle(SetupButton(primary:setup.mic && setup.model != nil))
-            }.padding(.top,16)
-        }
-        .font(.system(size:13)).padding(.horizontal,30).padding(.top,26).padding(.bottom,24)
-        .frame(width:500).background(Color(nsColor:.windowBackgroundColor))
+        }.font(.system(size: 12)).padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 24)
+            .frame(width: 520).background(Color(nsColor: .windowBackgroundColor)).preferredColorScheme(.dark)
     }
 
-    private var ready: some View {
-        Label("Ready",systemImage:"checkmark.circle.fill").foregroundStyle(.secondary).font(.callout)
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VoiceTitle(title, size: 15)
+            VStack(alignment: .leading, spacing: 12, content: content)
+                .padding(15).overlay { VoiceCardEdge().allowsHitTesting(false) }
+        }
     }
-    private func permission(_ icon:String,_ title:String,_ detail:String,_ granted:Bool,_ key:String) -> some View {
-        HStack(spacing:14) {
-            Image(systemName:icon).font(.system(size:18)).frame(width:24)
-            VStack(alignment:.leading,spacing:3) {
-                Text(title).font(.headline)
-                Text(detail).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+
+    private func action(_ title: String, _ run: @escaping () -> Void, primary: Bool = false) -> some View {
+        Button(action: run) { VoiceTitle(title, size: 12) }
+            .buttonStyle(ParticleButtonStyle(selected: primary)).accessibilityLabel(title)
+    }
+
+    private func permission(_ title: String, _ detail: String, _ granted: Bool, _ key: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                VoiceTitle(title)
+                Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            if granted { ready }
-            else {
-                Button("Allow") { setup.request(key) }.buttonStyle(SetupButton()).accessibilityLabel("Allow "+title)
+            if granted {
+                HStack { ParticleIcon(name: "checkmark"); VoiceTitle("Ready", secondary: true) }
+            } else {
+                action("Allow", { setup.request(key) }).accessibilityLabel("Allow " + title)
             }
-        }.padding(.bottom,14)
+        }
     }
 }

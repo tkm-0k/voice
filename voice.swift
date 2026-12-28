@@ -261,6 +261,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             host.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
             let window = NSWindow(contentViewController:host)
             window.styleMask = [.titled,.closable,.fullSizeContentView]
+            window.appearance = NSAppearance(named: .darkAqua)
             window.title = "Voice"
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
@@ -1592,11 +1593,17 @@ struct Voice {
     @MainActor static func main() {
         if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--preview-setup" {
             _ = NSApplication.shared
-            let view = SetupView(setup:VoiceSetup()).environment(\.colorScheme,.light)
-            let renderer = ImageRenderer(content:view)
-            renderer.scale = 2
-            guard let image = renderer.cgImage,
-                  let png = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else { exit(1) }
+            let view = NSHostingView(rootView: SetupView(setup: VoiceSetup()))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.4))
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
             do { try png.write(to:URL(fileURLWithPath:CommandLine.arguments[2]),options:.withoutOverwriting) }
             catch { fputs("\(error)\n",stderr); exit(1) }
             return

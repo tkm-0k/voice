@@ -4,7 +4,23 @@ Offline dictation for Apple silicon Macs. Speak into a text field, transcribe a 
 
 I wanted to dictate into different editors without managing a separate subscription or vocabulary for each one. Voice splits speech at pauses and starts processing completed sections while you are talking. This reduces the work left after you stop.
 
-<img src="docs/setup.png" alt="Voice setup with a local model option and separate microphone, shortcut and paste permissions" width="500">
+## Insights
+
+See how much you dictate, how your speaking pace compares with typing, and which models you use. The screenshots below show sample data.
+
+![Voice Insights with dictation totals, speaking speed, daily activity and model usage](docs/insights.png)
+
+## History
+
+Search previous recordings, copy or edit the transcript, and replay saved audio.
+
+![Voice History with searchable English and Japanese transcripts](docs/history.png)
+
+## General
+
+Choose a speech model, language, keyboard shortcuts and microphone.
+
+![Voice General settings for transcription, shortcuts and audio input](docs/general.png)
 
 ## Install from source
 
@@ -30,13 +46,6 @@ Launch Voice from Applications. It lives in the menu bar. To update, quit Voice 
 | Fn + Left Option | Save to History, copy and export a Markdown note without pasting |
 
 Use General to choose a notes folder, import or export a UTF-8 dictionary (`heard => preferred` per line), or change audio retention. Imported corrections are appended. To remove a model, switch models, quit Voice and remove the file from the model folder. Word timestamps and language options depend on the model.
-
-<details>
-<summary>See model, shortcut, dictionary and storage settings</summary>
-
-<img src="docs/general.png" alt="Voice General settings with dictionary import, export and Markdown folder controls" width="600">
-
-</details>
 
 ## Data on your Mac
 
