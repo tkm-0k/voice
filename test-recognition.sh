@@ -2,6 +2,8 @@
 # Test output-limit recovery without loading a model or opening the live History.
 set -euo pipefail
 cd "$(dirname "$0")"
+arch=arm64
+if [[ ${VOICE_INTEL_TEST:-} == 1 && $(uname -m) == x86_64 ]]; then arch=x86_64; fi
 if [[ -z ${DEVELOPER_DIR:-} && -d /Applications/Xcode.app/Contents/Developer ]]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
@@ -63,7 +65,7 @@ import Foundation
     }
 }
 SWIFT
-xcrun swiftc -target arm64-apple-macos15.0 -parse-as-library -swift-version 5 \
+xcrun swiftc -target "$arch-apple-macos15.0" -parse-as-library -swift-version 5 \
     -module-cache-path "$PWD/build.noindex/test-modules" -I "$work/Resources/module" \
     -L "$work/Frameworks" -ltranscribe -lsqlite3 -Xlinker -rpath -Xlinker "$work/Frameworks" \
     "${sources[@]}" "$work/voice.swift" "$work/Tests.swift" -o "$work/tests"

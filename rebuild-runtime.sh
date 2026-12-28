@@ -2,6 +2,8 @@
 # Build the pinned recognition engine and package only redistributable runtime files.
 set -euo pipefail
 cd "$(dirname "$0")"
+arch=arm64
+if [[ ${VOICE_INTEL_TEST:-} == 1 && $(uname -m) == x86_64 ]]; then arch=x86_64; fi
 rev=fcdf11ce393741db1bf7a84c9d3b6d74c6684866
 mkdir -p build.noindex
 work=$(mktemp -d "$PWD/build.noindex/runtime.XXXXXXXX")
@@ -18,12 +20,14 @@ cp runtime/module.modulemap "$src/include/transcribe.h" "$res/module/"
 cp "$src/LICENSE" "$res/transcribe-LICENSE"
 cp "$src/THIRD-PARTY-LICENSES.md" "$res/transcribe-THIRD-PARTY-LICENSES.md"
 cp license "$res/voice-license.txt"
+metal=ON
+if [[ $arch == x86_64 ]]; then metal=OFF; fi
 cmake -S "$src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_FLAGS="-ffile-prefix-map=\"$work\"=." -DCMAKE_CXX_FLAGS="-ffile-prefix-map=\"$work\"=." \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+    -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
     -DTRANSCRIBE_BUILD_SHARED=ON -DTRANSCRIBE_INSTALL=ON \
     -DTRANSCRIBE_BUILD_TESTS=OFF -DTRANSCRIBE_BUILD_EXAMPLES=OFF \
-    -DTRANSCRIBE_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON
+    -DTRANSCRIBE_METAL="$metal" -DGGML_METAL_EMBED_LIBRARY=ON
 cmake --build "$work/build" --parallel 4
 cmake --install "$work/build" --prefix "$work/install"
 cp -P "$work/install/lib/"*.dylib "$work/Contents/Frameworks/"

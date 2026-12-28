@@ -11,10 +11,13 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ./build.sh && ./test-recognition.sh
+      - name: Build and test on the host CPU
+        env:
+          VOICE_INTEL_TEST: '1'
+        run: ./build.sh && ./test-recognition.sh

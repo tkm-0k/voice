@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+arch=arm64
+if [[ ${VOICE_INTEL_TEST:-} == 1 && $(uname -m) == x86_64 ]]; then arch=x86_64; fi
 if [[ $# -gt 1 || ($# -eq 1 && $1 != --install) ]]; then
     printf 'Usage: %s [--install]\n' "$0" >&2
     exit 2
@@ -44,7 +46,7 @@ if [[ -f local.json && -z "${VOICE_DISTRIBUTION:-}" ]]; then
     identity=${VOICE_SIGN_IDENTITY:-Apple Development}
 fi
 plutil -insert VoiceBatchImport -bool YES "$target/Info.plist"
-xcrun swiftc -module-cache-path "$cache" -target arm64-apple-macos15.0 -file-prefix-map "$PWD"=. -whole-module-optimization -parse-as-library -swift-version 5 -O -I "$target/Resources/module" \
+xcrun swiftc -module-cache-path "$cache" -target "$arch-apple-macos15.0" -file-prefix-map "$PWD"=. -whole-module-optimization -parse-as-library -swift-version 5 -O -I "$target/Resources/module" \
     -L "$target/Frameworks" -ltranscribe -lsqlite3 \
     -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
     ./*.swift -o "$target/MacOS/voice"
