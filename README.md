@@ -45,6 +45,8 @@ Launch Voice from Applications. It lives in the menu bar. To update, quit Voice 
 | Fn + Left Control | Transcribe, copy and paste where permitted |
 | Fn + Left Option | Save to History, copy and export a Markdown note without pasting |
 
+To start Voice in the menu bar when you log in, select **General → Startup → Open at Login**. If macOS opens System Settings, allow Voice under Login Items.
+
 Use General to choose a notes folder, import or export a UTF-8 dictionary (`heard => preferred` per line), or change audio retention. Imported corrections are appended. To remove a model, switch models, quit Voice and remove the file from the model folder. Word timestamps and language options depend on the model.
 
 ## Data on your Mac

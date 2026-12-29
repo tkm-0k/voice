@@ -7,6 +7,7 @@ import CoreText
 import Foundation
 import IOKit.hidsystem
 import SQLite3
+import ServiceManagement
 import SwiftUI
 import Synchronization
 import Transcribe
@@ -214,6 +215,8 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private var transcriptStylePicker: NSPopUpButton?
     private var transcriptStyleRow: NSView?
     private var transcriptStyleDivider: NSView?
+    private lazy var loginButton = NSButton(checkboxWithTitle: "Open at Login", target: self,
+                                            action: #selector(toggleLogin(_:)))
     private var errorButton: NSButton?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -322,6 +325,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        if historyWindow != nil { refreshLoginButton() }
         if setupWindow?.isVisible == true { setup.refresh() }
         if CGPreflightListenEventAccess() { _ = connectShortcut() }
     }
@@ -943,6 +947,9 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                             ("Markdown Voice Notes", NSButton(title:"Choose Folder…",target:self,action:#selector(chooseNotesFolder))),
                             ("Recordings and History", NSButton(title: "Open in Finder", target: self, action: #selector(showHistoryFolder)))
                         ]),
+                        ("Startup", [
+                            ("Voice", loginButton)
+                        ]),
                         ("Permissions", [
                             ("Microphone", NSButton(title: "Check", target: self, action: #selector(checkMicrophone))),
                             ("Accessibility", NSButton(title: "Check", target: self, action: #selector(enablePaste))),
@@ -1305,6 +1312,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     private func refreshWorkspaceControls() {
+        refreshLoginButton()
         errorButton?.isEnabled = lastError != nil
         guard let modelButton, let languagePicker, let transcriptStylePicker else { return }
         let model = try? selectedModel()
@@ -1497,6 +1505,29 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if AXIsProcessTrustedWithOptions(options) { _ = connectShortcut() }
         refreshMenu()
+    }
+
+    private func refreshLoginButton() {
+        loginButton.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+
+    @objc private func toggleLogin(_ sender: NSButton) {
+        let service = SMAppService.mainApp
+        defer { refreshLoginButton() }
+        do {
+            if sender.state == .on {
+                if service.status == .notRegistered { try service.register() }
+                if service.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                } else if service.status != .enabled {
+                    showAlert("Couldn’t enable Open at Login", detail: "Launch Voice from Applications and try again.")
+                }
+            } else if service.status == .enabled {
+                try service.unregister()
+            }
+        } catch {
+            showAlert("Couldn’t change Open at Login", detail: error.localizedDescription)
+        }
     }
 
     @objc private func toggleAdaptiveColor(_ sender: NSButton) {
