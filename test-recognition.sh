@@ -65,19 +65,6 @@ import Foundation
         precondition(literal.applying(to: source, protecting: PersonalDictionary()) == "Codex /codes codes.org codes-test")
         let savedBook = try String(contentsOf: voiceStorageDirectory().appendingPathComponent("corrections.json"), encoding: .utf8)
         precondition(!savedBook.contains("Please"))
-        let exported = try HexWords.export("swift => Swift\nテスト => 試験", learned: reloaded.fixes)
-        let imported = try HexWords.importing(exported, into: "テスト => 既存")
-        let combined = try PersonalDictionary(source: imported.source)
-        precondition(imported.added == 2 && imported.skipped == 1)
-        precondition(combined.applying(to: "swift Get Hub テスト") == "Swift GitHub 既存")
-        let again = try HexWords.importing(exported, into: imported.source)
-        precondition(again.source == imported.source && again.added == 0)
-        let fixture = #"{"format":"hex.words","version":1,"vocabulary":[{"term":"Acme","soundsLike":["ack me"]}],"replacements":[{"heard":"one","write":"two\nthree => four"}]}"#
-        let parsed = try HexWords.importing(Data(fixture.utf8), into: "")
-        precondition(parsed.added == 2 && parsed.skipped == 1)
-        let spelling = try PersonalDictionary(source: parsed.source)
-        precondition(spelling.applying(to: "ack me") == "Acme")
-        do { _ = try HexWords.importing(Data("{}".utf8), into: ""); fatalError("Bad Hex file") } catch {}
         reloaded.observe(after, before, entry: 3)
         precondition(reloaded.fixes[0].blocked && reloaded.rules.applying(to: before) == before)
         reloaded.remove(reloaded.fixes[0])
@@ -90,7 +77,7 @@ import Foundation
                       ("Yes please", "No please"), ("Short", "Short note"), ("A = name", "A = id123")] {
             precondition(LearnedFix.candidate(from: a, to: b, entry: 4) == nil)
         }
-        print("PASS corrections, vetoes, dictionary priority, local storage and Hex Words v1")
+        print("PASS corrections, vetoes, dictionary priority and local storage")
 
         if let path = ProcessInfo.processInfo.environment["VOICE_TEST_CLEANUP"] {
             let start = Date()

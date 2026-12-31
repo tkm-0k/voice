@@ -47,7 +47,7 @@ Launch Voice from Applications. It lives in the menu bar. To update, quit Voice 
 
 To start Voice in the menu bar when you log in, select **General → Startup → Open at Login**. If macOS opens System Settings, allow Voice under Login Items.
 
-Use General to choose a notes folder, import or export a UTF-8 dictionary (`heard => preferred` per line), or change audio retention. Imported corrections are appended. To remove a model, switch models, quit Voice and remove the file from the model folder. Word timestamps and language options depend on the model.
+Use General to choose a notes folder or change audio retention. To remove a model, switch models, quit Voice and remove the file from the model folder. Word timestamps and language options depend on the model.
 
 ## Dictation and corrections
 
@@ -58,7 +58,7 @@ In **General → Dictation**, both features work locally. Neither changes the sp
 
 With learning enabled and Accessibility access, Voice checks for an empty text field before pasting. It verifies the inserted text and checks that same field for a stable edit for up to 45 seconds. Switching fields or apps ends observation. Secure fields, unsupported editors and multiline pastes are skipped. For an editor without this support, edit the copy in History instead. Voice saves only the spelling pairs, up to two record IDs per pair and conflict status in `data/corrections.json`. Turning learning off pauses both observation and automatic corrections. Deleting an individual transcript does not erase learned rules.
 
-**General → Personal Dictionary** accepts plain text and Hex Words v1 files. Choose **Import** to append a `.hexwords` file from Hex. Existing entries win. Voice reports duplicates and entries it cannot represent, including multiline replacements. Choose **Export Hex** to send the dictionary back via a file. Including active learned fixes is optional. Plain text export always contains only the manual dictionary.
+Edit words and phrases under **General → Personal Dictionary → Edit Dictionary**. Changes apply to future dictations.
 
 ## Data on your Mac
 

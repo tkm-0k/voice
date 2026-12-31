@@ -11,7 +11,6 @@ import ServiceManagement
 import SwiftUI
 import Synchronization
 import Transcribe
-import UniformTypeIdentifiers
 
 
 private enum CaptureError: LocalizedError {
@@ -353,43 +352,6 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         cleanup.prepare(download: download)
-    }
-
-    @objc private func importDictionary() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "hexwords") ?? .data]
-        panel.prompt = "Import"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let current = Settings.standard.dictionarySource
-            if url.pathExtension.lowercased() == "hexwords" {
-                let result = try HexWords.importing(Data(contentsOf: url, options: .mappedIfSafe), into: current)
-                let alert = NSAlert()
-                alert.messageText = "Import \(result.added) corrections from Hex?"
-                alert.informativeText = "\(result.skipped) duplicate or unsupported entries skipped. Existing corrections take priority."
-                guard result.added > 0 else { alert.messageText = "No new corrections"; alert.runModal(); return }
-                alert.addButton(withTitle: "Import")
-                alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-                if alert.runModal() == .alertFirstButtonReturn { try prepareDictionarySave(result.source)() }
-            } else {
-                let input = try String(contentsOf: url, encoding: .utf8)
-                try prepareDictionarySave(current + "\n" + input)()
-            }
-        } catch { showAlert("Could not import corrections", detail: error.localizedDescription) }
-    }
-
-    @objc private func exportDictionary(_ sender: NSButton) {
-        let hex = sender.tag == 1
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = hex ? "voice.hexwords" : "dictionary.txt"
-        let include = VoiceCheckbox("Include active learned corrections", target: nil, action: nil)
-        if hex && learning { include.sizeToFit(); panel.accessoryView = include }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let source = Settings.standard.dictionarySource
-            let data = hex ? try HexWords.export(source, learned: include.state == .on ? corrections.fixes : []) : Data(source.utf8)
-            try data.write(to: url, options: .atomic)
-        } catch { showAlert("Could not export corrections", detail: error.localizedDescription) }
     }
 
     private func configureEditMenu() {
@@ -1019,8 +981,6 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 refreshCleanupButton()
                 let learn = VoiceCheckbox("Learn from edits", target: self, action: #selector(toggleLearning(_:)))
                 learn.state = learning ? .on : .off
-                let hexExport = NSButton(title: "Export Hex…", target: self, action: #selector(exportDictionary(_:)))
-                hexExport.tag = 1
                 historyWindow = TranscriptHistoryWindowController(
                     history: store,
                     general: settingsPage([
@@ -1046,10 +1006,6 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                             ])),
                         ]),
                         ("Personal Dictionary", [
-                            ("Import or Export", NSStackView(views: [
-                                NSButton(title:"Import…",target:self,action:#selector(importDictionary)),
-                                NSButton(title: "Export Text…", target: self, action: #selector(exportDictionary(_:))), hexExport
-                            ])),
                             ("Word and Phrase Corrections", NSButton(title: "Edit Dictionary…", target: self, action: #selector(editPersonalDictionary)))
                         ]),
                         ("Storage", [
