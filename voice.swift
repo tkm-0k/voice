@@ -220,7 +220,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private var transcriptStylePicker: NSPopUpButton?
     private var transcriptStyleRow: NSView?
     private var transcriptStyleDivider: NSView?
-    private lazy var loginButton = NSButton(checkboxWithTitle: "Open at Login", target: self,
+    private lazy var loginButton = VoiceCheckbox("Open at Login", target: self,
                                             action: #selector(toggleLogin(_:)))
     private var errorButton: NSButton?
 
@@ -382,7 +382,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         let hex = sender.tag == 1
         let panel = NSSavePanel()
         panel.nameFieldStringValue = hex ? "voice.hexwords" : "dictionary.txt"
-        let include = NSButton(checkboxWithTitle: "Include active learned corrections", target: nil, action: nil)
+        let include = VoiceCheckbox("Include active learned corrections", target: nil, action: nil)
         if hex && learning { include.sizeToFit(); panel.accessoryView = include }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -1003,7 +1003,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 modelRetention.toolTip = "How long Voice keeps the model ready after a recording ends."
                 let error = NSButton(title: "Copy", target: self, action: #selector(copyError))
                 let microphone = MicrophonePicker(frame: .zero, pullsDown: false)
-                let adaptive = NSButton(checkboxWithTitle: "Use screen capture", target: self, action: #selector(toggleAdaptiveColor(_:)))
+                let adaptive = VoiceCheckbox("Use screen capture", target: self, action: #selector(toggleAdaptiveColor(_:)))
                 adaptive.state = capsule.adaptiveColorEnabled ? .on : .off
                 adaptive.toolTip = "Samples the background during dictation. macOS may show a screen capture indicator."
                 let retention = settingsPicker("Audio Retention")
@@ -1017,7 +1017,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 modelButton = model
                 errorButton = error
                 refreshCleanupButton()
-                let learn = NSButton(checkboxWithTitle: "Learn from edits", target: self, action: #selector(toggleLearning(_:)))
+                let learn = VoiceCheckbox("Learn from edits", target: self, action: #selector(toggleLearning(_:)))
                 learn.state = learning ? .on : .off
                 let hexExport = NSButton(title: "Export Hex…", target: self, action: #selector(exportDictionary(_:)))
                 hexExport.tag = 1
@@ -1150,7 +1150,10 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 row.edgeInsets = NSEdgeInsets(top: 16, left: 0, bottom: 16, right: 0)
                 row.addView(title, in: .leading)
                 let control = setting.control
-                if let button = control as? NSButton {
+                if let group = control as? NSStackView {
+                    group.setHuggingPriority(.required, for: .horizontal)
+                }
+                if let button = control as? NSButton, !(button is VoiceCheckbox) {
                     button.bezelStyle = .rounded
                     VoiceParticleOverlay.attach(to: button) {
                         VoiceSmallControlEdge()
@@ -1619,25 +1622,49 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     private func refreshLoginButton() {
+        guard loginButton.isEnabled else { return }
         loginButton.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
     @objc private func toggleLogin(_ sender: NSButton) {
+        let enable = sender.state == .on
         let service = SMAppService.mainApp
-        defer { refreshLoginButton() }
+        sender.isEnabled = false
         do {
-            if sender.state == .on {
-                if service.status == .notRegistered { try service.register() }
-                if service.status == .requiresApproval {
-                    SMAppService.openSystemSettingsLoginItems()
-                } else if service.status != .enabled {
-                    showAlert("Couldn’t enable Open at Login", detail: "Launch Voice from Applications and try again.")
-                }
-            } else if service.status == .enabled {
-                try service.unregister()
+            switch (enable, service.status) {
+            case (true, .notRegistered), (true, .notFound): try service.register()
+            case (false, .enabled): try service.unregister()
+            default: break
             }
+            confirmLoginChange(enable, retries: 5)
         } catch {
-            showAlert("Couldn’t change Open at Login", detail: error.localizedDescription)
+            confirmLoginChange(enable, retries: 0, failure: error)
+        }
+    }
+
+    // macOS may still report the old status immediately after a successful request.
+    private func confirmLoginChange(_ enable: Bool, retries: Int, failure: Error? = nil) {
+        let status = SMAppService.mainApp.status
+        let finished = enable ? status == .enabled : status == .notRegistered || status == .requiresApproval
+        if !finished, status != .requiresApproval, retries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.confirmLoginChange(enable, retries: retries - 1)
+            }
+            return
+        }
+        loginButton.isEnabled = true
+        refreshLoginButton()
+        guard !finished else { return }
+        if status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        } else {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t change Open at Login"
+            alert.informativeText = failure?.localizedDescription ??
+                "macOS hasn’t confirmed the change. Check Voice in System Settings → General → Login Items & Extensions."
+            alert.addButton(withTitle: "Open Login Items")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            if alert.runModal() == .alertFirstButtonReturn { SMAppService.openSystemSettingsLoginItems() }
         }
     }
 

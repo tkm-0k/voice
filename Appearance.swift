@@ -907,6 +907,61 @@ struct VoiceCardEdge: View {
     }
 }
 
+/// Keep NSButton's switch semantics, keyboard navigation and accessibility.
+/// Draw the indicator separately so the label never receives a button bezel.
+final class VoiceCheckbox: NSButton {
+    init(_ label: String, target: AnyObject?, action: Selector?) {
+        super.init(frame: .zero)
+        setButtonType(.switch)
+        isBordered = false
+        title = label
+        font = .systemFont(ofSize: NSFont.systemFontSize)
+        self.target = target
+        self.action = action
+        setAccessibilityLabel(label)
+        setContentHuggingPriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private var caption: NSAttributedString {
+        NSAttributedString(string: title, attributes: [
+            .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+            .foregroundColor: isEnabled ? NSColor.labelColor : NSColor.disabledControlTextColor
+        ])
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 23 + ceil(caption.size().width), height: 24)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let checked = state == .on
+        let ink = NSColor.labelColor
+        let alpha: CGFloat = !isEnabled ? 0.35 : isHighlighted ? 0.60 : 1
+        let rect = NSRect(x: 0.5, y: bounds.midY - 7.5, width: 15, height: 15)
+        let box = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+        ink.withAlphaComponent(checked ? alpha : 0.055 * alpha).setFill()
+        box.fill()
+        ink.withAlphaComponent((checked ? 0.85 : 0.45) * alpha).setStroke()
+        box.stroke()
+        if checked {
+            let mark = NSBezierPath()
+            mark.lineCapStyle = .round
+            mark.lineJoinStyle = .round
+            mark.lineWidth = 1.9
+            let direction: CGFloat = isFlipped ? 1 : -1
+            mark.move(to: NSPoint(x: 4, y: rect.midY))
+            mark.line(to: NSPoint(x: 7, y: rect.midY + 3 * direction))
+            mark.line(to: NSPoint(x: 12, y: rect.midY - 3 * direction))
+            NSColor.textBackgroundColor.setStroke()
+            mark.stroke()
+        }
+        let label = caption
+        label.draw(at: NSPoint(x: 23, y: floor(bounds.midY - label.size().height / 2)))
+    }
+}
+
 final class VoiceParticleOverlay: NSHostingView<AnyView> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
