@@ -191,6 +191,11 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     private lazy var personalDictionary = (try? PersonalDictionary(
         source: Settings.standard.dictionarySource
     )) ?? PersonalDictionary()
+    private let cleanup = EnglishCleanup()
+    private let corrections = CorrectionBook()
+    private let pasteObserver = PasteObserver()
+    private var learning: Bool { Settings.standard.bool(forKey: CorrectionBook.key) }
+    private lazy var cleanupButton = NSButton(title: "", target: self, action: #selector(toggleCleanup))
     private var tap: CFMachPort?
     private var tapSuppressesEvents = false
     private var swallowedEscapeDown = false
@@ -221,6 +226,11 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureEditMenu()
+        cleanup.changed = { [weak self] in self?.refreshCleanupButton() }
+        if !Settings.standard.bool(forKey: EnglishCleanup.disabledKey),
+           FileManager.default.fileExists(atPath: EnglishCleanup.archive.path) {
+            cleanup.prepare()
+        }
         refreshMenu()
         let artwork = Bundle.main.url(forResource: "voice", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
         if let artwork { NSApp.applicationIconImage = artwork }
@@ -287,23 +297,99 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         }
     }
 
-    @objc private func importDictionary() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.plainText]
-        panel.prompt = "Append Corrections"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let input = try String(contentsOf:url,encoding:.utf8)
-            try prepareDictionarySave(Settings.standard.dictionarySource + "\n" + input)()
-        } catch { showAlert("Could not import corrections",detail:error.localizedDescription) }
+    private func learn(_ original: String, _ edited: String, _ id: Int64) {
+        guard learning else { return }
+        corrections.observe(original, edited, entry: id)
     }
 
-    @objc private func exportDictionary() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "dictionary.txt"
+    @objc private func toggleLearning(_ sender: NSButton) {
+        let enable = sender.state == .on
+        if enable {
+            let alert = NSAlert()
+            alert.messageText = "Learn from spelling corrections?"
+            alert.informativeText = """
+            Voice compares History edits and checks the focused text field for up to 45 seconds after pasting into an empty field. This uses Accessibility in supported apps.
+
+            Voice saves short word pairs and record IDs locally. Matching edits in two separate recordings become automatic. Turning this off stops learning and applying fixes. Review lets you forget them.
+            """
+            alert.addButton(withTitle: "Enable Learning")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn else { sender.state = .off; return }
+        }
+        if !Settings.standard.set(enable, forKey: CorrectionBook.key) { sender.state = learning ? .on : .off }
+        if !learning { pasteObserver.stop() }
+    }
+
+    @objc private func reviewCorrections() {
+        guard let window = historyWindow?.window else { return }
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        panel.contentViewController = NSHostingController(rootView: CorrectionReview(book: corrections) { [weak panel] in
+            if let panel { panel.sheetParent?.endSheet(panel) }
+        })
+        window.beginSheet(panel)
+    }
+
+    private func refreshCleanupButton() {
+        cleanupButton.isEnabled = !cleanup.busy
+        if cleanup.busy { cleanupButton.title = "Preparing…" }
+        else if cleanup.ready { cleanupButton.title = "On · Turn Off" }
+        else if cleanup.error != nil { cleanupButton.title = "Retry Download…" }
+        else if FileManager.default.fileExists(atPath: EnglishCleanup.archive.path) { cleanupButton.title = "Turn On" }
+        else { cleanupButton.title = "Download 30 MB…" }
+        cleanupButton.toolTip = cleanup.error ?? "Remove likely fillers and repeated starts from English dictation on this Mac."
+        cleanupButton.sizeToFit()
+    }
+
+    @objc private func toggleCleanup() {
+        if cleanup.ready { cleanup.disable(); return }
+        let download = cleanup.error != nil || !FileManager.default.fileExists(atPath: EnglishCleanup.archive.path)
+        if download {
+            let alert = NSAlert()
+            alert.messageText = "Download English cleanup?"
+            alert.informativeText = [cleanup.error,
+                "Download Hex Cleanup Tagger (30 MB) from GitHub. Voice removes likely fillers and repeated starts on this Mac. History retains the raw transcript."].compactMap { $0 }.joined(separator: "\n\n")
+            alert.addButton(withTitle: "Download")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        cleanup.prepare(download: download)
+    }
+
+    @objc private func importDictionary() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "hexwords") ?? .data]
+        panel.prompt = "Import"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try Settings.standard.dictionarySource.write(to:url,atomically:true,encoding:.utf8) }
-        catch { showAlert("Could not export corrections",detail:error.localizedDescription) }
+        do {
+            let current = Settings.standard.dictionarySource
+            if url.pathExtension.lowercased() == "hexwords" {
+                let result = try HexWords.importing(Data(contentsOf: url, options: .mappedIfSafe), into: current)
+                let alert = NSAlert()
+                alert.messageText = "Import \(result.added) corrections from Hex?"
+                alert.informativeText = "\(result.skipped) duplicate or unsupported entries skipped. Existing corrections take priority."
+                guard result.added > 0 else { alert.messageText = "No new corrections"; alert.runModal(); return }
+                alert.addButton(withTitle: "Import")
+                alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+                if alert.runModal() == .alertFirstButtonReturn { try prepareDictionarySave(result.source)() }
+            } else {
+                let input = try String(contentsOf: url, encoding: .utf8)
+                try prepareDictionarySave(current + "\n" + input)()
+            }
+        } catch { showAlert("Could not import corrections", detail: error.localizedDescription) }
+    }
+
+    @objc private func exportDictionary(_ sender: NSButton) {
+        let hex = sender.tag == 1
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = hex ? "voice.hexwords" : "dictionary.txt"
+        let include = NSButton(checkboxWithTitle: "Include active learned corrections", target: nil, action: nil)
+        if hex && learning { include.sizeToFit(); panel.accessoryView = include }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let source = Settings.standard.dictionarySource
+            let data = hex ? try HexWords.export(source, learned: include.state == .on ? corrections.fixes : []) : Data(source.utf8)
+            try data.write(to: url, options: .atomic)
+        } catch { showAlert("Could not export corrections", detail: error.localizedDescription) }
     }
 
     private func configureEditMenu() {
@@ -503,6 +589,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     private func startRecording() {
+        pasteObserver.stop()
         let id = UUID()
         cancelShortcut.reset()
         noteShortcut.reset()
@@ -660,6 +747,8 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         let duration = recording.duration
         let modelID = recording.modelID
         let transcriber = recording.transcriber
+        if !saveNote, learning, recording.options.language == nil || recording.options.language == "en",
+           AXIsProcessTrusted(), let target { pasteObserver.prepare(pid: target) }
         state = .recognizing(audio: audio, startedAt: startedAt, transcriber: transcriber)
         refreshMenu()
         let options = recording.options
@@ -677,11 +766,16 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         guard !terminationRequested, case .recognizing = state else { return }
         state = .saving
         let dictionary = personalDictionary
+        let english = options.language == nil || options.language == "en"
+        let learned = learning && english ? corrections.rules : PersonalDictionary()
+        let useCleanup = cleanup.ready && !saveNote && english
         let existingHistory = history
         saveQueue.async { [self] in
             let transcript = (try? result.get()) ?? RecognizedTranscript()
             let raw = transcript.text
-            let text = saveNote ? dictionary.applying(to: raw) : cleanDictation(raw, dictionary: dictionary)
+            let cleaned = useCleanup ? cleanup.apply(raw, dictionary: dictionary) : raw
+            let text = saveNote ? dictionary.applying(to: raw) :
+                cleanDictation(learned.applying(to: cleaned, protecting: dictionary), dictionary: dictionary)
             let failure: Error?
             switch result {
             case .failure(let error): failure = error
@@ -698,7 +792,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 if saveNote && failure == nil {
                     do { try VoiceNoteExport.save(persisted.record) } catch { noteFailure = error }
                 }
-                return (store: destination, audio: persisted.audio ?? audio)
+                return (store: destination, audio: persisted.audio ?? audio, entry: persisted.record.id)
             }
             let exportFailure = noteFailure
             DispatchQueue.main.async {
@@ -706,18 +800,18 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 let deliveryFailure: Error?
                 do {
                     if failure == nil, !self.terminationRequested, !text.isEmpty {
-                        try self.deliver(text, to: saveNote ? nil : target)
+                        try self.deliver(text, to: saveNote ? nil : target, entry: try? saved.get().entry)
                     }
                     deliveryFailure = failure ?? exportFailure
                 } catch {
                     deliveryFailure = error
                 }
-                self.showSaveCompletion(saved, audio: audio, failure: deliveryFailure)
+                self.showSaveCompletion(saved.map { ($0.store, $0.audio) }, audio: audio, failure: deliveryFailure)
             }
         }
     }
 
-    private func deliver(_ text: String, to target: pid_t?) throws {
+    private func deliver(_ text: String, to target: pid_t?, entry: Int64?) throws {
         NSPasteboard.general.clearContents()
         guard NSPasteboard.general.setString(text, forType: .string) else { throw CaptureError.clipboard }
         guard AXIsProcessTrusted(), let target, target == NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -728,6 +822,11 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
         up.flags = .maskCommand
         down.postToPid(target)
         up.postToPid(target)
+        if learning, let entry {
+            pasteObserver.follow(text, pid: target) { [weak self] edited in
+                self?.learn(text, edited, entry)
+            }
+        }
     }
 
     private func showSaveCompletion(_ saved: Result<(store: TranscriptHistory, audio: URL), Error>, audio: URL,
@@ -917,6 +1016,11 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 retention.action = #selector(changeAudioRetention(_:))
                 modelButton = model
                 errorButton = error
+                refreshCleanupButton()
+                let learn = NSButton(checkboxWithTitle: "Learn from edits", target: self, action: #selector(toggleLearning(_:)))
+                learn.state = learning ? .on : .off
+                let hexExport = NSButton(title: "Export Hex…", target: self, action: #selector(exportDictionary(_:)))
+                hexExport.tag = 1
                 historyWindow = TranscriptHistoryWindowController(
                     history: store,
                     general: settingsPage([
@@ -935,10 +1039,16 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                         ("Audio Input", [
                             ("Microphone", microphone)
                         ]),
+                        ("Dictation", [
+                            ("English Cleanup", cleanupButton),
+                            ("Spelling Corrections", NSStackView(views: [
+                                learn, NSButton(title: "Review…", target: self, action: #selector(reviewCorrections))
+                            ])),
+                        ]),
                         ("Personal Dictionary", [
-                            ("Plain Text", NSStackView(views: [
+                            ("Import or Export", NSStackView(views: [
                                 NSButton(title:"Import…",target:self,action:#selector(importDictionary)),
-                                NSButton(title:"Export…",target:self,action:#selector(exportDictionary))
+                                NSButton(title: "Export Text…", target: self, action: #selector(exportDictionary(_:))), hexExport
                             ])),
                             ("Word and Phrase Corrections", NSButton(title: "Edit Dictionary…", target: self, action: #selector(editPersonalDictionary)))
                         ]),
@@ -966,6 +1076,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                         let existing = Settings.standard.dictionarySource
                         return try self.prepareDictionarySave([existing, rule].joined(separator: "\n"))
                     },
+                    onEdit: { [weak self] in self?.learn($0, $1, $2) },
                     canTranscribeFile: { [weak self] in
                         guard let self, case .idle = self.state else { return false }
                         return true

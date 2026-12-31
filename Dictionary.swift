@@ -328,12 +328,18 @@ struct PersonalDictionary {
         } ?? []
     }
 
-    func applying(to text: String) -> String {
+    func applying(to text: String, protecting manual: PersonalDictionary? = nil) -> String {
         guard let regex else { return text }
         let normalized = text.precomposedStringWithCanonicalMapping
         let fullRange = NSRange(normalized.startIndex..., in: normalized)
         let preferredRanges = preferredRanges(in: normalized, range: fullRange)
+        var manualRanges = manual?.protectedNumberRanges(in: normalized) ?? []
+        if manual != nil {
+            // A learned spelling should never rewrite part of an address, file or identifier.
+            manualRanges += Self.literalTokens.matches(in: normalized, range: fullRange).map(\.range)
+        }
         let matches = regex.matches(in: normalized, range: fullRange).filter { match in
+            !manualRanges.contains { NSIntersectionRange($0, match.range).length > 0 } &&
             !preferredRanges.contains { preferred in
                 preferred.location <= match.range.location && NSMaxRange(preferred) >= NSMaxRange(match.range)
             }
@@ -346,6 +352,10 @@ struct PersonalDictionary {
         }
         return result as String
     }
+
+    private static let literalTokens = try! NSRegularExpression(
+        pattern: #"\S*[@/\\_\x60:=#\-]\S*|\S*\w\.\w\S*"#
+    )
 
     private enum RuleError: LocalizedError {
         case format(Int)

@@ -32,6 +32,7 @@ final class TranscriptHistoryWindowController: NSWindowController, ObservableObj
     private let history: TranscriptHistory
     private let currentDictionary: () -> PersonalDictionary
     private let prepareCorrection: (String) throws -> () throws -> Void
+    private let onEdit: (String, String, Int64) -> Void
     private let canTranscribeFile: () -> Bool
     private var player: AVAudioPlayer?
     private var playbackQueue: ArraySlice<URL> = []
@@ -41,11 +42,13 @@ final class TranscriptHistoryWindowController: NSWindowController, ObservableObj
         general: NSView,
         currentDictionary: @escaping () -> PersonalDictionary = { PersonalDictionary() },
         prepareCorrection: @escaping (String) throws -> () throws -> Void,
+        onEdit: @escaping (String, String, Int64) -> Void = { _, _, _ in },
         canTranscribeFile: @escaping () -> Bool = { true }
     ) {
         self.history = history
         self.currentDictionary = currentDictionary
         self.prepareCorrection = prepareCorrection
+        self.onEdit = onEdit
         self.canTranscribeFile = canTranscribeFile
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 850, height: 560),
@@ -314,6 +317,7 @@ final class TranscriptHistoryWindowController: NSWindowController, ObservableObj
                     }
                     try self.history.editTranscript(entry, display: edited)
                     try saveCorrection?()
+                    if saveCorrection == nil { self.onEdit(original, edited, entry.id) }
                     self.reload()
                     self.status = saveCorrection == nil ? "Transcript saved." : "Transcript saved and correction added to the dictionary."
                 } catch {
