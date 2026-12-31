@@ -65,7 +65,7 @@ Edit words and phrases under **General → Personal Dictionary → Edit Dictiona
 - Recognition runs locally. The optional model download contacts Hugging Face and its download hosts. The first source build fetches [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). Neither needs your recordings.
 - New installations default to **Never Save** for audio. Recording uses temporary files. A failed save may leave recovery audio. Transcripts, raw text and usage statistics are stored locally. Dictation replaces the system clipboard, which other apps and clipboard features may read.
 - Data lives under `~/Library/Application Support/Voice/` in `settings.json`, `dictionary.txt`, `data/`, `models/` and `notes/`. Treat this folder as private. The database is not separately encrypted. Deleting a history entry does not remove independent Markdown exports or input files.
-- Adaptive particle colour is optional and off by default. Enabling it samples the screen behind the recording indicator and can trigger macOS screen capture permission.
+- The recording indicator uses outlined particles. Voice does not read the screen to draw them.
 - To uninstall, quit the menu bar app and move Voice to Trash. Keep the data directory for reinstalling or back it up before deleting it. Revoke permissions in System Settings as appropriate.
 
 ## Command line and tests

@@ -965,9 +965,6 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                 modelRetention.toolTip = "How long Voice keeps the model ready after a recording ends."
                 let error = NSButton(title: "Copy", target: self, action: #selector(copyError))
                 let microphone = MicrophonePicker(frame: .zero, pullsDown: false)
-                let adaptive = VoiceCheckbox("Use screen capture", target: self, action: #selector(toggleAdaptiveColor(_:)))
-                adaptive.state = capsule.adaptiveColorEnabled ? .on : .off
-                adaptive.toolTip = "Samples the background during dictation. macOS may show a screen capture indicator."
                 let retention = settingsPicker("Audio Retention")
                 for policy in AudioRetentionPolicy.allCases {
                     retention.addItem(withTitle: policy.title)
@@ -1019,8 +1016,7 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
                         ("Permissions", [
                             ("Microphone", NSButton(title: "Check", target: self, action: #selector(checkMicrophone))),
                             ("Accessibility", NSButton(title: "Check", target: self, action: #selector(enablePaste))),
-                            ("Input Monitoring", NSButton(title: "Check", target: self, action: #selector(checkShortcut))),
-                            ("Adaptive Particle Color", adaptive)
+                            ("Input Monitoring", NSButton(title: "Check", target: self, action: #selector(checkShortcut)))
                         ]),
                         ("Diagnostics", [
                             ("Last Recording Error", error)
@@ -1621,13 +1617,6 @@ private final class VoiceDelegate: NSObject, NSApplicationDelegate, NSMenuDelega
             alert.addButton(withTitle: "Open Login Items")
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             if alert.runModal() == .alertFirstButtonReturn { SMAppService.openSystemSettingsLoginItems() }
-        }
-    }
-
-    @objc private func toggleAdaptiveColor(_ sender: NSButton) {
-        capsule.adaptiveColorEnabled = sender.state == .on
-        if capsule.adaptiveColorEnabled && !RecordingCapsule.hasBackgroundSamplingPermission && !RecordingCapsule.requestBackgroundSamplingPermission() {
-            showAlert("Enable Screen Recording", detail: "Allow Voice in System Settings → Privacy & Security → Screen & System Audio Recording, then restart Voice if requested. Voice samples only the area behind the recording indicator while it is visible. Until then, the particles use a contrasting outline.")
         }
     }
 

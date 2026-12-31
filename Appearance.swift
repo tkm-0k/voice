@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import CoreText
 import Combine
-import ScreenCaptureKit
 
 enum CapsulePhase: Hashable {
     case starting(at: Date)
@@ -27,78 +26,16 @@ private final class CapsulePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-enum ParticleContrast: Equatable {
-    case light, dark, outlined
-
-    static func select(luminances: [Double], previous: Self) -> Self {
-        guard !luminances.isEmpty else { return .outlined }
-        let count = Double(luminances.count)
-        let shadows = Double(luminances.filter { $0 < 0.30 }.count) / count
-        let highlights = Double(luminances.filter { $0 > 0.70 }.count) / count
-        let mixedThreshold = previous == .outlined ? 0.12 : 0.18
-        if shadows > mixedThreshold && highlights > mixedThreshold { return .outlined }
-        let average = luminances.reduce(0, +) / count
-        switch previous {
-        case .light: return average > 0.55 ? .dark : .light
-        case .dark: return average < 0.45 ? .light : .dark
-        case .outlined: return average > 0.50 ? .dark : .light
-        }
-    }
-
-    static func select(image: CGImage, previous: Self) -> Self {
-        let side = 24
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        return pixels.withUnsafeMutableBytes { buffer in
-            guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-                  let context = CGContext(data: buffer.baseAddress, width: side, height: side,
-                                          bitsPerComponent: 8, bytesPerRow: side * 4, space: colorSpace,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-                return .outlined
-            }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-            var luminances: [Double] = []
-            for y in 0..<side {
-                for x in 0..<side {
-                    let radius = hypot(Double(x) + 0.5 - Double(side) / 2,
-                                       Double(y) + 0.5 - Double(side) / 2)
-                    guard radius < Double(side) / 2 else { continue }
-                    let offset = (y * side + x) * 4
-                    guard buffer[offset + 3] > 240 else { continue }
-                    let luminance = 0.2126 * Double(buffer[offset]) + 0.7152 * Double(buffer[offset + 1])
-                        + 0.0722 * Double(buffer[offset + 2])
-                    luminances.append(luminance / 255)
-                }
-            }
-            return select(luminances: luminances, previous: previous)
-        }
-    }
-}
-
 final class RecordingCapsule: ObservableObject {
     @Published private(set) var phase: CapsulePhase?
     @Published private(set) var level: Float = 0
     @Published private(set) var processingFrame: Date?
-    @Published private(set) var particleContrast: ParticleContrast = .outlined
     private(set) var processingStart: Date?
     private var processingTimer: Timer?
     private var panel: NSPanel?
     private var hideTimer: Timer?
     private var hidePanelWork: DispatchWorkItem?
-    private var backgroundSamplingTask: Task<Void, Never>?
     fileprivate static let fadeDuration = 0.28
-
-    var adaptiveColorEnabled = UserDefaults.standard.bool(forKey: "adaptiveParticleColor") {
-        didSet {
-            UserDefaults.standard.set(adaptiveColorEnabled, forKey: "adaptiveParticleColor")
-            if !adaptiveColorEnabled { stopBackgroundSampling() }
-        }
-    }
-
-    static var hasBackgroundSamplingPermission: Bool { CGPreflightScreenCaptureAccess() }
-
-    @discardableResult static func requestBackgroundSamplingPermission() -> Bool {
-        CGRequestScreenCaptureAccess()
-    }
 
     func showResult(_ result: OrbResult) {
         if case .result(let current, _, _) = phase, current == result { return }
@@ -133,11 +70,6 @@ final class RecordingCapsule: ObservableObject {
             }
             panel.orderFrontRegardless()
         }
-        if case .notice = phase {
-            stopBackgroundSampling()
-        } else {
-            startBackgroundSampling()
-        }
         if let duration {
             let timer = Timer(timeInterval: duration, repeats: false) { [weak self] _ in self?.hide() }
             hideTimer = timer
@@ -161,75 +93,11 @@ final class RecordingCapsule: ObservableObject {
         hideTimer = nil
         guard phase != nil else { return }
         phase = nil
-        stopBackgroundSampling()
         updateProcessingTimer(active: false)
         let delay = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Self.fadeDuration
         let hidePanel = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
         hidePanelWork = hidePanel
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: hidePanel)
-    }
-
-    private func startBackgroundSampling() {
-        guard adaptiveColorEnabled, backgroundSamplingTask == nil, Self.hasBackgroundSamplingPermission,
-              let panel, let screen = panel.screen,
-              let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return }
-        let screenID = CGDirectDisplayID(number.uint32Value)
-        let panelID = CGWindowID(panel.windowNumber)
-        let screenFrame = screen.frame
-        let panelFrame = panel.frame
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = CGRect(x: panelFrame.midX - screenFrame.minX - 34,
-                                          y: screenFrame.maxY - panelFrame.midY - 34,
-                                          width: 68, height: 68)
-        configuration.width = 24
-        configuration.height = 24
-        configuration.showsCursor = false
-        configuration.capturesAudio = false
-        configuration.scalesToFit = true
-
-        backgroundSamplingTask = Task { @MainActor [weak self] in
-            var filter: SCContentFilter?
-            while !Task.isCancelled && self != nil && Self.hasBackgroundSamplingPermission {
-                var delay = Duration.milliseconds(400)
-                do {
-                    if filter == nil {
-                        let content = try await SCShareableContent.current
-                        guard !Task.isCancelled else { return }
-                        if let display = content.displays.first(where: { $0.displayID == screenID }) {
-                            if let window = content.windows.first(where: { $0.windowID == panelID }) {
-                                filter = SCContentFilter(display: display, excludingWindows: [window])
-                            } else if let voice = content.applications.first(where: {
-                                $0.processID == ProcessInfo.processInfo.processIdentifier
-                            }) {
-                                filter = SCContentFilter(display: display, excludingApplications: [voice], exceptingWindows: [])
-                            }
-                        }
-                    }
-                    if let filter {
-                        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-                        guard !Task.isCancelled, let self else { return }
-                        let contrast = ParticleContrast.select(image: image, previous: self.particleContrast)
-                        if contrast != self.particleContrast { self.particleContrast = contrast }
-                    } else {
-                        self?.particleContrast = .outlined
-                        delay = .seconds(2)
-                    }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    self?.particleContrast = .outlined
-                    filter = nil
-                    delay = .seconds(2)
-                }
-                try? await Task.sleep(for: delay)
-            }
-            if !Task.isCancelled { self?.particleContrast = .outlined }
-        }
-    }
-
-    private func stopBackgroundSampling() {
-        backgroundSamplingTask?.cancel()
-        backgroundSamplingTask = nil
-        particleContrast = .outlined
     }
 
     private func updateProcessingTimer(active: Bool) {
@@ -268,7 +136,7 @@ private struct CapsuleContent: View {
 
     var body: some View {
         RecordingCapsuleView(phase: capsule.phase, level: capsule.level, processingFrame: capsule.processingFrame,
-                             processingStart: capsule.processingStart, particleContrast: capsule.particleContrast)
+                             processingStart: capsule.processingStart)
     }
 }
 
@@ -277,7 +145,6 @@ struct RecordingCapsuleView: View {
     let level: Float
     var processingFrame: Date? = nil
     var processingStart: Date? = nil
-    var particleContrast: ParticleContrast = .outlined
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -293,14 +160,14 @@ struct RecordingCapsuleView: View {
                             .foregroundStyle(.white)
                             .background(.black, in: Capsule())
                     case .transcribing:
-                        let orb = ParticleOrb(phase: phase, level: Double(level), processingStart: processingStart, contrast: particleContrast)
+                        let orb = ParticleOrb(phase: phase, level: Double(level), processingStart: processingStart)
                         let frame = processingFrame ?? .now
                         orb.frame(at: frame, reduceMotion: reduceMotion)
                             .frame(width: 68, height: 68)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(phase.accessibilityLabel)
                     default:
-                        ParticleOrb(phase: phase, level: Double(level), contrast: particleContrast)
+                        ParticleOrb(phase: phase, level: Double(level))
                             .frame(width: 68, height: 68)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(phase.accessibilityLabel)
@@ -336,7 +203,7 @@ struct ParticleOrb: View, Animatable {
     let phase: CapsulePhase
     var level: Double
     var processingStart: Date? = nil
-    var contrast: ParticleContrast = .outlined
+    var drawsOutline = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var animatableData: Double {
@@ -468,18 +335,17 @@ struct ParticleOrb: View, Animatable {
             let dot = w * (recording ? 0.0105 + 0.0025 * voice : 0.0115) * (0.62 + 0.45 * p.brightness + 0.28 * rim + star)
             let rect = CGRect(x: w / 2 + point.x - dot / 2, y: w / 2 + point.y - dot / 2, width: dot, height: dot)
             paths[Int(light * 15)].addEllipse(in: rect)
-            if contrast == .outlined {
+            if drawsOutline {
                 outlines[Int(light * 15)].addEllipse(in: rect.insetBy(dx: -0.32, dy: -0.32))
             }
         }
-        if contrast == .outlined {
+        if drawsOutline {
             for (i, path) in outlines.enumerated() {
                 context.fill(path, with: .color(.black.opacity(min(1, (Double(i) + 0.45) / 12))))
             }
         }
-        let color: Color = contrast == .dark ? .black : .white
         for (i, path) in paths.enumerated() {
-            context.fill(path, with: .color(color.opacity((Double(i) + 0.45) / 15.5)))
+            context.fill(path, with: .color(.white.opacity((Double(i) + 0.45) / 15.5)))
         }
     }
 

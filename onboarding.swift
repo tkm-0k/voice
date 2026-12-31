@@ -96,7 +96,7 @@ struct SetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
-                ParticleOrb(phase: .recording, level: 0.32, contrast: .light)
+                ParticleOrb(phase: .recording, level: 0.32, drawsOutline: false)
                     .frame(width: 64, height: 64).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     VoiceTitle("Set Up Voice", size: 23)
