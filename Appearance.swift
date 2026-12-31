@@ -823,11 +823,15 @@ struct ParticleFill: View {
 
     var body: some View {
         Canvas { context, size in
+            let rows: Int = max(1, Int(size.height / 1.8))
+            let columns: Int = max(1, Int(size.width / 1.8))
+            let base: Int = seed * 317 + 1
             for bucket in 0..<3 {
                 var path = Path()
-                for row in 0..<max(1, Int(size.height / 1.8)) {
-                    for column in 0..<max(1, Int(size.width / 1.8)) {
-                        let index = Double(seed * 317 + row * 131 + column * 29 + 1)
+                for row in 0..<rows {
+                    let rowBase: Int = base + row * 131
+                    for column in 0..<columns {
+                        let index = Double(rowBase + column * 29)
                         let random = abs(sin(index * 49.7))
                         guard random < 0.10 + density * 0.88, (row + column) % 3 == bucket else { continue }
                         let x = 0.8 + Double(column) * 1.8 + sin(index * 6.1) * 0.55
